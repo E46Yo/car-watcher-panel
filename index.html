@@ -346,6 +346,9 @@ function drawEditor() {
       ${field("Make", "gumtree.make", { ph: "e.g. bmw" })}
       ${field("Fuel", "gumtree.fuel_type", { select: [["", "Any"], ["diesel", "Diesel"], ["petrol", "Petrol"], ["hybrid", "Hybrid"], ["electric", "Electric"]] })}
       ${field("Gearbox", "gumtree.transmission", { select: [["", "Any"], ["manual", "Manual"], ["automatic", "Automatic"]] })}
+      ${field("Engine from (L)", "gumtree.min_engine_size", { num: 1, ph: "e.g. 2.9" })}
+      ${field("Engine to (L)", "gumtree.max_engine_size", { num: 1, ph: "e.g. 3.0" })}
+      <div class="help">Read from each ad (e.g. "2,993cc" or "3.0d"). Ads that don't say get through, so you don't miss anything.</div>
     </details></div>
     <button class="btn" id="done">${editing === -1 ? "Add search" : "Done"}</button>
     <div style="height:10px"></div>
@@ -381,7 +384,10 @@ function drawEditor() {
     if (!(draft.sites || []).length) { popup("Pick at least one site."); return; }
     const clean = JSON.parse(JSON.stringify(draft));
     ["max_price", "min_price", "min_year", "max_year"].forEach(k => { if (clean[k] === "" || clean[k] == null) delete clean[k]; else clean[k] = Number(clean[k]); });
-    ["autotrader", "gumtree"].forEach(s => Object.keys(clean[s]).forEach(k => { if (clean[s][k] === "") delete clean[s][k]; }));
+    ["autotrader", "gumtree"].forEach(s => Object.keys(clean[s]).forEach(k => {
+      if (clean[s][k] === "") delete clean[s][k];
+      else if (k.endsWith("engine_size")) clean[s][k] = Number(clean[s][k]);
+    }));
     if (editing === -1) searches.push(clean); else searches[editing] = clean;
     haptic("medium"); closeEditor();
   };
