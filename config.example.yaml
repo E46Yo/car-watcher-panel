@@ -1,0 +1,79 @@
+# ============================================================
+#  Car Watcher config
+#  Edit and save this file any time - the watcher picks up
+#  changes on its next check, no restart needed.
+# ============================================================
+
+telegram:
+  # From @BotFather (see README step 2). Keep this private.
+  bot_token: "PASTE_YOUR_BOT_TOKEN_HERE"
+  # Your chat ID. Run:  python watcher.py --get-chat-id
+  chat_id: "PASTE_YOUR_CHAT_ID_HERE"
+  # Send the car's photo with the alert (AutoTrader only).
+  send_photos: true
+
+# Your control panel page on GitHub Pages (README step 4), e.g.
+#   https://yourname.github.io/car-watcher-panel/
+panel_url: "PASTE_YOUR_PANEL_URL_HERE"
+
+# How often to check each site, in seconds. 180 = every 3 minutes.
+# Going much lower than 120 makes it more likely the sites block you.
+check_every_seconds: 180
+
+# ------------------------------------------------------------
+#  Searches. Add as many as you like by copying a block.
+#  NOTE: once you save from the control panel, your searches live in
+#  searches.json instead, and this list is ignored. Delete searches.json
+#  to go back to using this list.
+# ------------------------------------------------------------
+searches:
+
+  - name: "BMW 3.0 M57 manual"
+    sites: [autotrader, gumtree]
+    max_price: 3500
+    # min_price: 500
+    # min_year: 2003
+    # max_year: 2011       # M57 was replaced by the N57 around 2010-2011.
+                           # Uncomment to skip the newer cars.
+
+    # What the SITES filter on before we see anything:
+    autotrader:
+      make: BMW
+      fuel_type: Diesel
+      transmission: Manual
+      min_engine_size: 2.9
+      max_engine_size: 3.0
+    gumtree:
+      query: "bmw"          # Gumtree keyword search
+      make: bmw
+      fuel_type: diesel
+      transmission: manual
+      min_engine_size: 2.9   # read from the ad text; ads that don't say still get through
+      max_engine_size: 3.0
+
+    # Then OUR filter on the listing title / subtitle / snippet:
+    # alert only if it contains AT LEAST ONE of these...
+    match_any:
+      - m57
+      - 325d
+      - 330d
+      - 330xd
+      - 335d
+      - 525d
+      - 530d
+      - 530xd
+      - 535d
+      - 635d
+      - 730d
+      - x3 3.0d
+      - x5 3.0d
+      - x5 30d
+      - 3.0d
+      - 3.0 d
+    # ...and NONE of these.
+    exclude:
+      - automatic
+      - breaking
+      - parts only
+      - spares or repair
+      - non runner

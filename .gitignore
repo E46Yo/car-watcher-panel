@@ -1,0 +1,10 @@
+# Your private settings and data - never uploaded
+config.yaml
+searches.json
+seen.db
+watcher.log
+debug/
+backup/
+venv/
+__pycache__/
+*.new
