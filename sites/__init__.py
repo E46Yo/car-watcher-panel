@@ -19,3 +19,7 @@ class Listing:
 
 class SiteError(Exception):
     """Raised when a site blocks us or changes its layout."""
+
+
+class SitePaused(SiteError):
+    """The site is blocking us, so we're deliberately leaving it alone for a while."""

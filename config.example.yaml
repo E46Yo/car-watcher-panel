@@ -16,6 +16,9 @@ telegram:
 #   https://yourname.github.io/car-watcher-panel/
 panel_url: "PASTE_YOUR_PANEL_URL_HERE"
 
+# Gumtree's bot protection is touchier, so it's checked less often (seconds).
+gumtree_every_seconds: 300
+
 # How often to check each site, in seconds. 180 = every 3 minutes.
 # Going much lower than 120 makes it more likely the sites block you.
 check_every_seconds: 180

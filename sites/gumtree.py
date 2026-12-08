@@ -7,7 +7,10 @@ from urllib.parse import urlencode, urljoin
 
 from bs4 import BeautifulSoup
 
-from . import Listing, SiteError
+import random
+import time
+
+from . import Listing, SiteError, SitePaused
 
 BASE = "https://www.gumtree.com"
 AD_LINK = re.compile(r"^(?:https?://www\.gumtree\.com)?/p/[^?#]+?/(\d{6,})(?:[/?#]|$)")
@@ -121,20 +124,66 @@ def parse(html: str) -> list[Listing]:
 
 
 class Gumtree:
+    """Reads Gumtree like a person browsing: one cookie session, a home-page visit first,
+    and a pause (10, 20, 40... minutes) whenever Gumtree's bot protection pushes back."""
     name = "gumtree"
+    BACKOFF_START = 10 * 60
+    BACKOFF_MAX = 3 * 3600
 
-    def __init__(self, session):
-        self.s = session
+    # Shared by every Gumtree reader (main loop and re-runs), so a re-run can't
+    # hammer Gumtree while it's paused.
+    paused_until = 0.0
+    backoff = BACKOFF_START
+    _was_blocked = False
+
+    def __init__(self, make_session):
+        self.make_session = make_session
+        self.s = None
+        self.just_blocked = False     # watcher reads these to tell you once
+        self.just_recovered = False
+
+    def _fresh_session(self):
+        self.s = self.make_session()
+        r = self.s.get(BASE + "/", timeout=30)
+        if r.status_code != 200:
+            self._blocked(r)
+        time.sleep(random.uniform(1.5, 3.5))
+
+    def _blocked(self, r):
+        DEBUG_DIR.mkdir(exist_ok=True)
+        try:
+            (DEBUG_DIR / f"gumtree_HTTP{r.status_code}.html").write_text(r.text, encoding="utf-8")
+        except Exception:
+            pass
+        cls = type(self)
+        mins = int(cls.backoff // 60)
+        cls.paused_until = time.time() + cls.backoff
+        cls.backoff = min(cls.backoff * 2, cls.BACKOFF_MAX)
+        self.s = None                  # next try starts with fresh cookies
+        if not cls._was_blocked:
+            self.just_blocked = True
+        cls._was_blocked = True
+        raise SitePaused(f"Gumtree is blocking checks right now (HTTP {r.status_code}). "
+                         f"Leaving it alone for {mins} min.")
 
     def search(self, search: dict, page: int = 1) -> list[Listing]:
+        if time.time() < type(self).paused_until:
+            raise SitePaused("Gumtree paused until " + time.strftime("%H:%M", time.localtime(type(self).paused_until)))
+        if self.s is None:
+            self._fresh_session()
         url = build_url(search, page)
         r = self.s.get(url, timeout=30, headers={"referer": BASE + "/"})
         if r.status_code != 200:
-            raise SiteError(f"Gumtree returned HTTP {r.status_code}")
+            self._blocked(r)
         listings = parse(r.text)
         if not listings and page == 1:
             DEBUG_DIR.mkdir(exist_ok=True)
             (DEBUG_DIR / "gumtree_last_page.html").write_text(r.text, encoding="utf-8")
             if "No results" not in r.text and "0 results" not in r.text:
                 raise SiteError("Gumtree page had no ads I could read (saved to debug/gumtree_last_page.html)")
+        cls = type(self)
+        if cls._was_blocked:
+            cls._was_blocked = False
+            self.just_recovered = True
+        cls.backoff = cls.BACKOFF_START
         return listings

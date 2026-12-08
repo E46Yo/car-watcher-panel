@@ -25,7 +25,7 @@ import yaml
 from curl_cffi import requests
 
 import panel
-from sites import Listing, SiteError
+from sites import Listing, SiteError, SitePaused
 from sites.autotrader import AutoTrader
 from sites.gumtree import Gumtree
 
@@ -54,6 +54,7 @@ def load_config() -> dict:
         with open(SEARCHES_JSON, encoding="utf-8") as f:
             cfg["searches"] = json.load(f)
     cfg.setdefault("searches", [])
+    cfg.setdefault("gumtree_every_seconds", 300)   # Gumtree is touchier than AutoTrader
     for s in cfg["searches"]:
         s.setdefault("sites", ["autotrader", "gumtree"])
         s.setdefault("match_any", [])
@@ -291,8 +292,7 @@ def make_session():
 
 
 def make_sites():
-    s = make_session()
-    return {"autotrader": AutoTrader(s), "gumtree": Gumtree(s)}
+    return {"autotrader": AutoTrader(make_session()), "gumtree": Gumtree(make_session)}
 
 
 class Status:
@@ -321,6 +321,11 @@ class Status:
                      note=f"failing ({r['fails']} in a row): {str(err)[:120]}")
             return r["fails"]
 
+    def paused(self, search, site, why):
+        with self.lock:
+            r = self.rows.setdefault(f"{search}|{site}", {"search": search, "site": site})
+            r.update(ok=False, at=time.time(), note=f"paused: {str(why)[:150]}")
+
     def keep_only(self, keys: set):
         with self.lock:
             for k in list(self.rows):
@@ -346,9 +351,25 @@ def check_once(cfg, sites, seen: Seen, tg: Telegram | None, status: Status, verb
                 continue
             key_prefix = f"{search['name']}|{site_name}"
             keys.add(key_prefix)
-            was_failing = status.rows.get(key_prefix, {}).get("fails", 0) >= FAILS_BEFORE_WARNING
+            row = status.rows.get(key_prefix, {})
+            was_failing = row.get("fails", 0) >= FAILS_BEFORE_WARNING
+            min_gap = int(cfg.get(f"{site_name}_every_seconds", 0) or 0)
+            if min_gap and row.get("ok") and time.time() - row.get("at", 0) < min_gap - 5:
+                continue        # checked this site recently enough
             try:
                 listings = site.search(search)
+            except SitePaused as e:
+                status.paused(search["name"], site_name, e)
+                log.info("%s / %s: %s", search["name"], site_name, e)
+                if getattr(site, "just_blocked", False):
+                    site.just_blocked = False
+                    if tg and tg.ready:
+                        try:
+                            tg.text(f"⏸️ {html.escape(str(e))} AutoTrader keeps running as normal. "
+                                    "I'll tell you when Gumtree's back.")
+                        except Exception as te:
+                            log.error("Couldn't send to Telegram: %s", te)
+                continue
             except (SiteError, Exception) as e:
                 n = status.fail(search["name"], site_name, e)
                 log.warning("%s / %s failed (%d in a row): %s", search["name"], site_name, n, e)
@@ -360,6 +381,9 @@ def check_once(cfg, sites, seen: Seen, tg: Telegram | None, status: Status, verb
                     except Exception as te:
                         log.error("Couldn't send to Telegram: %s", te)
                 continue
+            if getattr(site, "just_recovered", False):
+                site.just_recovered = False
+                was_failing = True
             if was_failing and tg and tg.ready:
                 try:
                     tg.text(f"✅ Car Watcher: {site_name} is working again.")
