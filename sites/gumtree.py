@@ -7,6 +7,7 @@ from urllib.parse import urlencode, urljoin
 
 from bs4 import BeautifulSoup
 
+import json
 import random
 import time
 
@@ -20,6 +21,7 @@ CC = re.compile(r"\b(\d{1,2},?\d{3})\s?cc\b", re.I)
 LITRES_UNIT = re.compile(r"(?<![\d.])([1-7]\.\d)\s?(?:l\b|ltr|litre|liter|\s?(?:d|i|td|tdi|tdci|crdi|hdi|cdi|sd|dci|v6|v8|turbo|diesel|petrol)\b)", re.I)
 LITRES_BARE = re.compile(r"(?<![\d.£,])([1-7]\.\d)(?![\d.%])")
 DEBUG_DIR = Path(__file__).resolve().parent.parent / "debug"
+STATE_FILE = Path(__file__).resolve().parent.parent / "gumtree_state.json"   # cookies + pause, kept across restarts
 
 
 def build_url(search: dict, page: int = 1) -> str:
@@ -136,11 +138,51 @@ class Gumtree:
     backoff = BACKOFF_START
     _was_blocked = False
 
+    _loaded = False
+
     def __init__(self, make_session):
         self.make_session = make_session
         self.s = None
         self.just_blocked = False     # watcher reads these to tell you once
         self.just_recovered = False
+        cls = type(self)
+        if not cls._loaded:
+            cls._loaded = True
+            st = self._read_state()
+            cls.paused_until = float(st.get("paused_until", 0))
+            cls.backoff = int(st.get("backoff", cls.BACKOFF_START))
+            cls._was_blocked = bool(st.get("was_blocked", False))
+
+    # -- remembering cookies and pauses across restarts -------------------------------
+    @staticmethod
+    def _read_state() -> dict:
+        try:
+            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def _save_state(self):
+        cls = type(self)
+        cookies = []
+        if self.s is not None:
+            cookies = [[c.name, c.value, c.domain, c.path] for c in self.s.cookies.jar]
+        data = {"paused_until": cls.paused_until, "backoff": cls.backoff,
+                "was_blocked": cls._was_blocked, "cookies": cookies}
+        try:
+            tmp = STATE_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(STATE_FILE)
+        except Exception:
+            pass
+
+    def _restore_session(self) -> bool:
+        cookies = self._read_state().get("cookies") or []
+        if not cookies:
+            return False
+        self.s = self.make_session()
+        for name, value, domain, path in cookies:
+            self.s.cookies.set(name, value, domain=domain, path=path or "/")
+        return True
 
     def _fresh_session(self):
         self.s = self.make_session()
@@ -159,17 +201,18 @@ class Gumtree:
         mins = int(cls.backoff // 60)
         cls.paused_until = time.time() + cls.backoff
         cls.backoff = min(cls.backoff * 2, cls.BACKOFF_MAX)
-        self.s = None                  # next try starts with fresh cookies
         if not cls._was_blocked:
             self.just_blocked = True
         cls._was_blocked = True
+        self.s = None                  # next try starts with fresh cookies
+        self._save_state()
         raise SitePaused(f"Gumtree is blocking checks right now (HTTP {r.status_code}). "
                          f"Leaving it alone for {mins} min.")
 
     def search(self, search: dict, page: int = 1) -> list[Listing]:
         if time.time() < type(self).paused_until:
             raise SitePaused("Gumtree paused until " + time.strftime("%H:%M", time.localtime(type(self).paused_until)))
-        if self.s is None:
+        if self.s is None and not self._restore_session():
             self._fresh_session()
         url = build_url(search, page)
         r = self.s.get(url, timeout=30, headers={"referer": BASE + "/"})
@@ -186,4 +229,5 @@ class Gumtree:
             cls._was_blocked = False
             self.just_recovered = True
         cls.backoff = cls.BACKOFF_START
+        self._save_state()
         return listings

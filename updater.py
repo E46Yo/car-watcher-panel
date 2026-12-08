@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 RESTART_CODE = 3
 
 # Never overwritten or deleted by an update.
-KEEP = {"config.yaml", "searches.json", "seen.db", "watcher.log", ".gitignore"}
+KEEP = {"config.yaml", "searches.json", "seen.db", "watcher.log", ".gitignore", "gumtree_state.json"}
 KEEP_DIRS = {"venv", "debug", "backup", "__pycache__", ".git"}
 # Launch scripts are left alone: Windows reads .bat files while they run,
 # so changing one mid-run can confuse it.

@@ -2,6 +2,7 @@
 config.yaml
 searches.json
 seen.db
+gumtree_state.json
 watcher.log
 debug/
 backup/
