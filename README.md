@@ -18,7 +18,7 @@ Download it from https://www.python.org/downloads/. On the first install screen,
 4. Double-click **test.bat**. It checks each search once and lists what it found, marking which ads match. It also sends you a Telegram test message.
 5. If that looks right, double-click **run.bat** and leave the window open. Close the window to stop it.
 
-On its first check, the watcher remembers everything already listed without alerting you. After that, you only get alerts for new ads.
+On a search's first check, the watcher looks a few pages deep and sends everything already listed as one list. After that, you get an alert for each new ad. If lots arrive at once, they come as one list instead.
 
 ## 4. Put the control panel online (GitHub Pages, free, about 5 minutes)
 The panel is a single page, `index.html`. GitHub hosts it for free.
@@ -63,3 +63,6 @@ That's it. The watcher runs in the background and starts on its own after a rebo
 
 ## Updating
 Send **/update** to your bot. It downloads the latest version from your GitHub repository, checks it, swaps in the new files and restarts itself. It never touches `config.yaml`, `searches.json` or `seen.db`, and the old files are kept in `backup/` just in case. The bot also messages you when an update is available. Send **/version** to see which version you're running.
+
+## Re-running a search
+Send **/rerun Scrap BMW Hunt** (any part of the name works), or open the search in the panel and tap **🔁 Save & re-run now**. It checks 5 pages deep on each site and sends every car that matches right now as one list, with 🆕 next to any it hadn't sent you before.

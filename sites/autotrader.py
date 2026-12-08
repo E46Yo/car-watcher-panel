@@ -99,7 +99,7 @@ class AutoTrader:
         self.s.get(f"{BASE}/car-search?sort=most-recent", timeout=30)
         self.warmed_up = True
 
-    def search(self, search: dict) -> list[Listing]:
+    def search(self, search: dict, page: int = 1) -> list[Listing]:
         if not self.warmed_up:
             self._warm_up()
         body = {
@@ -108,7 +108,7 @@ class AutoTrader:
             "variables": {
                 "filters": build_filters(search),
                 "channel": "cars",
-                "page": 1,
+                "page": page,
                 "sortBy": "most_recent",
                 "listingType": ["NATURAL_LISTING"],
                 "searchId": str(uuid.uuid4()),

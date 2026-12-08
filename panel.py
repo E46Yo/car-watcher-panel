@@ -121,8 +121,9 @@ def clean_searches(data) -> list[dict]:
 class BotListener(threading.Thread):
     """Long-polls Telegram for /panel, /status and saves coming back from the panel."""
 
-    def __init__(self, tg, get_state, save_searches):
+    def __init__(self, tg, get_state, save_searches, rerun=None):
         super().__init__(daemon=True)
+        self.rerun = rerun                  # (search name) -> None, runs in the background
         self.tg = tg
         self.get_state = get_state          # -> (searches, finds, status)
         self.save_searches = save_searches  # (list) -> None
@@ -155,18 +156,36 @@ class BotListener(threading.Thread):
         wad = msg.get("web_app_data")
         if wad:
             try:
-                searches = clean_searches(unpack(wad.get("data", "")).get("s"))
+                data = unpack(wad.get("data", ""))
+                searches = clean_searches(data.get("s"))
                 self.save_searches(searches)
-                self.tg.text(f"✅ Saved. Now watching {len(searches)} search(es). "
-                             "New searches start quietly (no alerts for ads already listed).",
-                             panel=True)
+                again = str(data.get("r") or "").strip()
+                if again and self.rerun:
+                    self.tg.text(f"✅ Saved. 🔁 Re-running \"{again}\" now, checking a few pages deep. "
+                                 "This takes about a minute...", panel=False)
+                    self.rerun(again)
+                else:
+                    self.tg.text(f"✅ Saved. Now watching {len(searches)} search(es). "
+                                 "A new search sends you a list of what's already listed on its first check.",
+                                 panel=True)
             except Exception as e:
                 log.exception("Bad data from panel")
                 self.tg.text("⚠️ Couldn't read what the panel sent, so nothing was changed. "
                              "Send /panel and try again.", panel=True)
             return
         text = (msg.get("text") or "").strip().lower()
-        if text.startswith("/update"):
+        if text.startswith("/rerun"):
+            name = (msg.get("text") or "").strip()[len("/rerun"):].strip()
+            names = [x["name"] for x in self.get_state()[0]]
+            if not name and len(names) == 1:
+                name = names[0]
+            if not name:
+                self.tg.text("Which one? Send e.g.\n" + "\n".join(f"/rerun {n}" for n in names), panel=True)
+            elif self.rerun:
+                self.tg.text(f"🔁 Re-running \"{name}\", checking a few pages deep. "
+                             "This takes about a minute...", panel=False)
+                self.rerun(name)
+        elif text.startswith("/update"):
             self.do_update()
         elif text.startswith("/version"):
             import updater
@@ -183,6 +202,7 @@ class BotListener(threading.Thread):
             self.tg.text("\n".join(lines), panel=True)
         else:
             self.tg.text("Commands:\n/panel - open the control panel\n/status - quick health check\n"
+                         "/rerun NAME - send everything a search matches right now\n"
                          "/update - install the latest version\n/version - what you're running", panel=True)
 
     def do_update(self):

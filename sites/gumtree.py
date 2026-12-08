@@ -19,7 +19,7 @@ LITRES_BARE = re.compile(r"(?<![\d.£,])([1-7]\.\d)(?![\d.%])")
 DEBUG_DIR = Path(__file__).resolve().parent.parent / "debug"
 
 
-def build_url(search: dict) -> str:
+def build_url(search: dict, page: int = 1) -> str:
     g = search.get("gumtree", {}) or {}
     params = {
         "search_category": "cars",
@@ -27,6 +27,8 @@ def build_url(search: dict) -> str:
         "q": g.get("query", ""),
         "sort": "date",
     }
+    if page > 1:
+        params["page"] = page
     if g.get("distance"):
         params["distance"] = g["distance"]
     if search.get("max_price"):
@@ -124,13 +126,13 @@ class Gumtree:
     def __init__(self, session):
         self.s = session
 
-    def search(self, search: dict) -> list[Listing]:
-        url = build_url(search)
+    def search(self, search: dict, page: int = 1) -> list[Listing]:
+        url = build_url(search, page)
         r = self.s.get(url, timeout=30, headers={"referer": BASE + "/"})
         if r.status_code != 200:
             raise SiteError(f"Gumtree returned HTTP {r.status_code}")
         listings = parse(r.text)
-        if not listings:
+        if not listings and page == 1:
             DEBUG_DIR.mkdir(exist_ok=True)
             (DEBUG_DIR / "gumtree_last_page.html").write_text(r.text, encoding="utf-8")
             if "No results" not in r.text and "0 results" not in r.text:

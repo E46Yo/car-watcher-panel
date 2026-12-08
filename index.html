@@ -179,14 +179,17 @@ function setSaveButton() {
     document.getElementById("fakebtn").textContent = "Save changes";
   }
 }
-function save() {
-  const packed = "z:" + bytesToB64url(pako.deflateRaw(JSON.stringify({ s: searches })));
+function save(rerunName) {
+  const body = { s: searches };
+  if (typeof rerunName === "string" && rerunName) body.r = rerunName;
+  const packed = "z:" + bytesToB64url(pako.deflateRaw(JSON.stringify(body)));
   if (packed.length > 4000) { popup("Too much to save in one go. Try removing some keywords."); return; }
   if (inTelegram) { tg.sendData(packed); }   // Telegram closes the panel and hands this to your bot
-  else popup("Preview mode: in Telegram this would save " + searches.length + " search(es).");
+  else popup("Preview mode: in Telegram this would save " + searches.length + " search(es)" +
+             (body.r ? " and re-run \"" + body.r + "\"." : "."));
 }
-if (inTelegram && tg.MainButton) tg.MainButton.onClick(save);
-document.getElementById("fakebtn").onclick = save;
+if (inTelegram && tg.MainButton) tg.MainButton.onClick(() => save());
+document.getElementById("fakebtn").onclick = () => save();
 function popup(msg) { if (inTelegram && tg.showAlert) tg.showAlert(msg); else alert(msg); }
 
 // ---------- views ----------
@@ -352,6 +355,8 @@ function drawEditor() {
     </details></div>
     <button class="btn" id="done">${editing === -1 ? "Add search" : "Done"}</button>
     <div style="height:10px"></div>
+    <button class="btn ghost" id="rerun">🔁 Save &amp; re-run now</button>
+    <div class="help" style="padding:6px 4px 10px">Checks a few pages deep and sends you everything this search matches right now, as one list.</div>
     ${editing !== -1 ? `<button class="btn danger" id="del">Delete this search</button><div style="height:10px"></div>` : ""}
     <button class="btn ghost" id="cancel">Cancel</button>`;
 
@@ -379,9 +384,9 @@ function drawEditor() {
       e.preventDefault(); const list = getPath(draft, path); list.splice(+b.dataset.rm, 1); haptic(); drawEditor();
     });
   });
-  sheet.querySelector("#done").onclick = () => {
-    if (!String(draft.name || "").trim()) { popup("Give the search a name first."); return; }
-    if (!(draft.sites || []).length) { popup("Pick at least one site."); return; }
+  const applyDraft = () => {
+    if (!String(draft.name || "").trim()) { popup("Give the search a name first."); return false; }
+    if (!(draft.sites || []).length) { popup("Pick at least one site."); return false; }
     const clean = JSON.parse(JSON.stringify(draft));
     ["max_price", "min_price", "min_year", "max_year"].forEach(k => { if (clean[k] === "" || clean[k] == null) delete clean[k]; else clean[k] = Number(clean[k]); });
     ["autotrader", "gumtree"].forEach(s => Object.keys(clean[s]).forEach(k => {
@@ -389,7 +394,13 @@ function drawEditor() {
       else if (k.endsWith("engine_size")) clean[s][k] = Number(clean[s][k]);
     }));
     if (editing === -1) searches.push(clean); else searches[editing] = clean;
-    haptic("medium"); closeEditor();
+    return clean.name;
+  };
+  sheet.querySelector("#done").onclick = () => { if (applyDraft()) { haptic("medium"); closeEditor(); } };
+  sheet.querySelector("#rerun").onclick = () => {
+    const name = applyDraft();
+    if (!name) return;
+    haptic("medium"); closeEditor(); save(name);
   };
   const del = sheet.querySelector("#del");
   if (del) del.onclick = () => {

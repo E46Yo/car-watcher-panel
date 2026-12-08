@@ -34,6 +34,10 @@ CONFIG = HERE / "config.yaml"
 DB = HERE / "seen.db"
 SEARCHES_JSON = HERE / "searches.json"   # written by the control panel
 FAILS_BEFORE_WARNING = 5
+BURST = 5             # more new matches than this at once -> one list instead of separate alerts
+FIRST_RUN_PAGES = 3   # how deep a brand-new search looks
+RERUN_PAGES = 5       # how deep /rerun looks
+DIGEST_MAX = 100      # most cars listed in one go
 
 log = logging.getLogger("carwatcher")
 
@@ -111,7 +115,7 @@ def matches(listing: Listing, search: dict) -> tuple[bool, str]:
 
 class Seen:
     def __init__(self, path: Path):
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, timeout=30)
         self.db.execute("CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, at REAL)")
         self.db.execute("CREATE TABLE IF NOT EXISTS seeded (key TEXT PRIMARY KEY)")
         self.db.execute("CREATE TABLE IF NOT EXISTS finds (key TEXT PRIMARY KEY, at REAL, search TEXT, "
@@ -209,6 +213,29 @@ class Telegram:
     def text(self, msg: str, panel: bool = True):
         self._send("sendMessage", panel, chat_id=self.chat_id, text=msg, parse_mode="HTML",
                    disable_web_page_preview="false")
+
+    def digest(self, header: str, items: list[tuple[Listing, bool]]):
+        """Many cars as a tidy numbered list, split over several messages if needed."""
+        lines = []
+        for i, (l, is_new) in enumerate(items[:DIGEST_MAX], 1):
+            price = f"£{l.price:,}" if l.price else "£?"
+            extra = f" · {html.escape(l.details[0])}" if l.details else ""
+            mark = "🆕 " if is_new else ""
+            lines.append(f'{i}. {mark}<a href="{html.escape(l.url)}">{html.escape(l.title[:70])}</a>'
+                         f" · <b>{price}</b>{extra} · {l.site}")
+        if len(items) > DIGEST_MAX:
+            lines.append(f"…and {len(items) - DIGEST_MAX} more.")
+        chunks, cur = [], header + "\n"
+        for line in lines:
+            if len(cur) + len(line) + 1 > 3800:
+                chunks.append(cur)
+                cur = ""
+            cur += "\n" + line
+        chunks.append(cur)
+        for i, chunk in enumerate(chunks):
+            self._send("sendMessage", i == len(chunks) - 1, chat_id=self.chat_id, text=chunk,
+                       parse_mode="HTML", disable_web_page_preview="true")
+            time.sleep(1)
 
     def listing(self, l: Listing, search_name: str):
         price = f"£{l.price:,}" if l.price else "price not shown"
@@ -340,7 +367,13 @@ def check_once(cfg, sites, seen: Seen, tg: Telegram | None, status: Status, verb
                     log.error("Couldn't send to Telegram: %s", te)
 
             first_time = not seen.is_seeded(key_prefix)
-            new = 0
+            if first_time:
+                # Brand-new search: look a few pages deep and send what's already listed.
+                try:
+                    listings = fetch_pages(site, search, FIRST_RUN_PAGES, first=listings)
+                except Exception as e:
+                    log.warning("Deeper first look failed, using page 1 only: %s", e)
+            fresh = []
             for l in listings:
                 ok, why = matches(l, search)
                 if verbose:
@@ -348,34 +381,110 @@ def check_once(cfg, sites, seen: Seen, tg: Telegram | None, status: Status, verb
                     price = f"£{l.price}" if l.price else "?"
                     print(f"   [{mark}] {l.title[:70]:70} {price:>7}  ({why})")
                 key = f"{key_prefix}|{l.id}"
-                if seen.has(key):
+                # Only ads we've told you about are remembered, so if you change a search,
+                # ads it skipped before get another look.
+                if not ok or seen.has(key):
                     continue
                 seen.add(key)
-                if not ok or first_time:
-                    continue
-                new += 1
                 seen.add_find(l, search["name"])
+                fresh.append(l)
                 log.info("NEW: %s | %s | £%s | %s", l.site, l.title, l.price, l.url)
-                if tg and tg.ready:
-                    try:
-                        tg.listing(l, search["name"])
-                        sent += 1
-                    except Exception as e:
-                        log.error("Couldn't send to Telegram: %s", e)
+            if fresh and tg and tg.ready:
+                try:
+                    if first_time:
+                        tg.digest(f"📋 <b>{html.escape(search['name'])}</b> on {html.escape(fresh[0].site)}: "
+                                  f"{len(fresh)} matching car(s) already listed", [(l, False) for l in fresh])
+                    elif len(fresh) > BURST:
+                        tg.digest(f"🚗 <b>{html.escape(search['name'])}</b>: {len(fresh)} new on "
+                                  f"{html.escape(fresh[0].site)}", [(l, True) for l in fresh])
+                    else:
+                        for l in fresh:
+                            tg.listing(l, search["name"])
+                    sent += len(fresh)
+                except Exception as e:
+                    log.error("Couldn't send to Telegram: %s", e)
             if first_time:
                 seen.mark_seeded(key_prefix)
-                status.ok(search["name"], site_name, len(listings), 0,
-                          note=f"started: remembered {len(listings)} existing ads")
-                log.info("%s / %s: first run, remembered %d existing ads (no alerts for these)",
-                         search["name"], site_name, len(listings))
+                status.ok(search["name"], site_name, len(listings), len(fresh),
+                          note=f"started: {len(listings)} ads checked, {len(fresh)} sent as a list")
+                log.info("%s / %s: first run, %d ads checked, %d matches sent as a list",
+                         search["name"], site_name, len(listings), len(fresh))
             else:
-                status.ok(search["name"], site_name, len(listings), new)
+                status.ok(search["name"], site_name, len(listings), len(fresh))
                 log.info("%s / %s: %d ads checked, %d new matches", search["name"], site_name,
-                         len(listings), new)
+                         len(listings), len(fresh))
             time.sleep(random.uniform(2, 6))
     status.keep_only(keys)
     status.last_check = time.time()
     return sent
+
+
+def fetch_pages(site, search: dict, pages: int, first: list[Listing] | None = None) -> list[Listing]:
+    """Newest-first results from several pages, without duplicates."""
+    out, ids = [], set()
+    for page in range(1, pages + 1):
+        batch = first if (page == 1 and first is not None) else site.search(search, page=page)
+        added = 0
+        for l in batch:
+            if l.id not in ids:
+                ids.add(l.id)
+                out.append(l)
+                added += 1
+        if not added:
+            break           # ran out of results (or the site ignored the page number)
+        if page < pages:
+            time.sleep(random.uniform(2, 4))
+    return out
+
+
+_rerun_lock = threading.Lock()
+
+
+def rerun(name: str, cfg: dict, tg: "Telegram") -> str:
+    """Look RERUN_PAGES deep and send every car that matches right now as one list."""
+    wanted = name.strip().lower()
+    searches = cfg["searches"]
+    search = (next((s for s in searches if s["name"].lower() == wanted), None)
+              or next((s for s in searches if s["name"].lower().startswith(wanted)), None)
+              or next((s for s in searches if wanted in s["name"].lower()), None))
+    if not search:
+        return "I couldn't find that search. Your searches: " + ", ".join(s["name"] for s in searches)
+    if not _rerun_lock.acquire(blocking=False):
+        return "A re-run is already going, give it a minute."
+    try:
+        seen = Seen(DB)
+        sites = make_sites()
+        items, problems, checked = [], [], 0
+        for site_name in search["sites"]:
+            try:
+                listings = fetch_pages(sites[site_name], search, RERUN_PAGES)
+            except Exception as e:
+                problems.append(f"{site_name}: {e}")
+                continue
+            checked += len(listings)
+            for l in listings:
+                if not matches(l, search)[0]:
+                    continue
+                key = f"{search['name']}|{site_name}|{l.id}"
+                is_new = not seen.has(key)
+                if is_new:
+                    seen.add(key)
+                    seen.add_find(l, search["name"])
+                items.append((l, is_new))
+        n_new = sum(1 for _, new in items if new)
+        head = (f"🔁 <b>{html.escape(search['name'])}</b>: {len(items)} matching car(s) listed right now"
+                f" ({n_new} not sent before, {checked} ads checked)")
+        if problems:
+            head += "\n⚠️ " + html.escape("; ".join(problems))[:300]
+        if items:
+            items.sort(key=lambda x: (not x[1], x[0].price or 10**9))   # new first, then cheapest
+            tg.digest(head, items)
+        else:
+            tg.text(head)
+        log.info("Re-run of %s: %d matches (%d new) from %d ads", search["name"], len(items), n_new, checked)
+        return ""
+    finally:
+        _rerun_lock.release()
 
 
 def recent_finds(limit: int = 40) -> list[dict]:
@@ -464,7 +573,18 @@ def main():
 
     tg.get_state = get_state
     if tg.ready:
-        panel.BotListener(tg, get_state, on_save).start()
+        def on_rerun(name):
+            def work():
+                try:
+                    msg = rerun(name, state["cfg"], tg)
+                    if msg:
+                        tg.text(html.escape(msg))
+                except Exception as e:
+                    log.exception("Re-run failed")
+                    tg.text(f"⚠️ Re-run failed: {html.escape(str(e))[:300]}")
+            threading.Thread(target=work, daemon=True).start()
+
+        panel.BotListener(tg, get_state, on_save, on_rerun).start()
         if not tg.panel_url:
             log.info("No panel_url in config.yaml yet - the control panel button is off.")
 
