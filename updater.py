@@ -81,10 +81,8 @@ def update() -> tuple[bool, str]:
     if not repo:
         return False, "I don't know which GitHub repository to update from. Add panel_url to config.yaml."
     old_v = local_version()
-    new_v = remote_version(repo)
-    if new_v and new_v == old_v:
-        return False, f"Already up to date ({old_v})."
-
+    # Always compare the real files: GitHub caches the little VERSION file for a few
+    # minutes, so it can't be trusted on its own right after a change.
     files = {k: v for k, v in _download(repo).items() if _wanted(k)}
     if "watcher.py" not in files:
         raise RuntimeError("the download doesn't look like Car Watcher (no watcher.py)")
