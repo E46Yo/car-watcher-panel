@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Car Watcher</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --bg2: var(--tg-theme-secondary-bg-color, #f1f1f4);
+    --card: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #ffffff));
+    --text: var(--tg-theme-text-color, #111111);
+    --hint: var(--tg-theme-hint-color, #8a8a92);
+    --link: var(--tg-theme-link-color, #2a7ae2);
+    --btn: var(--tg-theme-button-color, #2a7ae2);
+    --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    --danger: var(--tg-theme-destructive-text-color, #e5484d);
+    --ok: #2fb365;
+    --line: color-mix(in srgb, var(--hint) 22%, transparent);
+    --r: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg2); color: var(--text);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { padding-bottom: 90px; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg2); padding: 12px 14px 8px; }
+  h1 { font-size: 20px; margin: 0 0 10px; letter-spacing: -0.2px; }
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: color-mix(in srgb, var(--hint) 14%, transparent);
+    border-radius: 11px; padding: 3px; gap: 3px; }
+  .tabs button { border: 0; background: transparent; color: var(--text); padding: 8px 0; border-radius: 9px;
+    font: inherit; font-weight: 600; font-size: 14px; }
+  .tabs button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  main { padding: 6px 14px; }
+  .banner { background: color-mix(in srgb, var(--btn) 12%, var(--card)); border-radius: var(--r); padding: 10px 12px;
+    font-size: 13px; margin-bottom: 10px; }
+  .muted { color: var(--hint); font-size: 13px; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+  .chip { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 99px;
+    padding: 5px 12px; font: inherit; font-size: 13px; }
+  .chip.on { background: var(--btn); color: var(--btn-text); border-color: var(--btn); }
+  .card { background: var(--card); border-radius: var(--r); margin-bottom: 10px; overflow: hidden; }
+  .find { display: grid; grid-template-columns: 104px 1fr; gap: 12px; padding: 10px; cursor: pointer; }
+  .find img, .find .noimg { width: 104px; height: 78px; border-radius: 10px; object-fit: cover; background: var(--bg2); }
+  .find .noimg { display: grid; place-items: center; font-size: 28px; }
+  .find .t { font-weight: 600; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical; overflow: hidden; }
+  .price { font-weight: 700; font-size: 16px; margin-top: 3px; }
+  .meta { color: var(--hint); font-size: 12px; margin-top: 2px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px;
+    background: color-mix(in srgb, var(--btn) 15%, transparent); color: var(--link); margin-right: 4px; }
+  .empty { text-align: center; padding: 40px 20px; color: var(--hint); }
+  .empty b { display: block; font-size: 34px; margin-bottom: 6px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .grow { flex: 1; min-width: 0; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .stat { background: var(--card); border-radius: var(--r); padding: 10px 12px; }
+  .stat .v { font-size: 18px; font-weight: 700; }
+  .stat .l { font-size: 12px; color: var(--hint); }
+  .search { padding: 12px 14px; cursor: pointer; }
+  .search .n { font-weight: 600; font-size: 15px; display: flex; justify-content: space-between; gap: 8px; }
+  .search .n span { color: var(--hint); font-weight: 400; }
+  .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px; font: inherit; font-weight: 600;
+    background: var(--btn); color: var(--btn-text); }
+  .btn.ghost { background: var(--card); color: var(--link); }
+  .btn.danger { background: var(--card); color: var(--danger); }
+  /* editor */
+  .sheet { position: fixed; inset: 0; z-index: 20; background: var(--bg2); overflow-y: auto; padding: 14px 14px 110px;
+    transform: translateY(100%); transition: transform .25s ease; }
+  .sheet.open { transform: none; }
+  .sheet h2 { font-size: 18px; margin: 4px 0 12px; }
+  .group { background: var(--card); border-radius: var(--r); margin-bottom: 12px; }
+  .group > .gh { padding: 10px 14px 0; font-size: 12px; font-weight: 600; color: var(--hint); text-transform: uppercase; letter-spacing: .4px; }
+  label.f { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  label.f:last-child { border-bottom: 0; }
+  label.f span { flex: none; width: 118px; font-size: 14px; }
+  label.f input, label.f select { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text);
+    font: inherit; text-align: right; outline: none; padding: 2px 0; }
+  label.f select { direction: rtl; }
+  .toggle { display: flex; gap: 8px; padding: 10px 14px; }
+  .toggle button { flex: 1; }
+  .tags { padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; background: var(--bg2); border-radius: 8px; padding: 4px 4px 4px 9px; font-size: 13px; }
+  .tag button { border: 0; background: transparent; color: var(--hint); font-size: 16px; line-height: 1; padding: 0 4px; }
+  .tags input { flex: 1; min-width: 120px; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; padding: 4px 0; }
+  details > summary { list-style: none; padding: 12px 14px; font-weight: 600; cursor: pointer; display: flex; justify-content: space-between; }
+  details > summary::after { content: "›"; color: var(--hint); transform: rotate(90deg); transition: transform .2s; }
+  details[open] > summary::after { transform: rotate(-90deg); }
+  .help { font-size: 12px; color: var(--hint); padding: 0 14px 10px; }
+  .fakebar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px 18px; background: var(--bg2); z-index: 30; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚗 Car Watcher</h1>
+  <div class="tabs" role="tablist">
+    <button data-tab="finds" class="on">Finds</button>
+    <button data-tab="searches">Searches</button>
+    <button data-tab="status">Status</button>
+  </div>
+</header>
+<main id="main"></main>
+
+<div class="sheet" id="sheet"></div>
+<div class="fakebar" id="fakebar"><button class="btn" id="fakebtn"></button></div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+const inTelegram = !!(tg && tg.initData !== undefined && tg.platform && tg.platform !== "unknown");
+if (tg) { tg.ready(); tg.expand(); }
+
+// ---------- data from the link ----------
+function b64urlToBytes(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "=";
+  const bin = atob(s); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesToB64url(b) {
+  let bin = ""; for (let i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function readData() {
+  const m = location.hash.match(/[#&]d=([^&]+)/);
+  if (!m) return null;
+  try { return JSON.parse(pako.inflateRaw(b64urlToBytes(m[1]), { to: "string" })); }
+  catch (e) { console.error(e); return null; }
+}
+
+const DEMO = {
+  t: Math.floor(Date.now() / 1000) - 120,
+  s: [{ name: "BMW 3.0 M57 manual", sites: ["autotrader", "gumtree"], max_price: 3500,
+        autotrader: { make: "BMW", fuel_type: "Diesel", transmission: "Manual", min_engine_size: 2.9, max_engine_size: 3.0 },
+        gumtree: { query: "bmw", make: "bmw", fuel_type: "diesel", transmission: "manual" },
+        match_any: ["m57", "330d", "530d", "730d", "x5 3.0d"], exclude: ["automatic", "breaking", "spares or repair"] }],
+  f: [
+    { t: Math.floor(Date.now()/1000) - 900, q: "BMW 3.0 M57 manual", s: "AutoTrader", n: "BMW 3 Series 3.0 330d M Sport Euro 5 2dr", p: 2250, d: "164,000 miles · 2009 (59 reg) · Private seller · Leeds", u: "https://www.autotrader.co.uk/", i: null },
+    { t: Math.floor(Date.now()/1000) - 7200, q: "BMW 3.0 M57 manual", s: "Gumtree", n: "BMW 530d SE Touring manual, full history", p: 2995, d: "2006 · Bristol", u: "https://www.gumtree.com/", i: null }
+  ],
+  st: { started: Math.floor(Date.now()/1000) - 86400, last: Math.floor(Date.now()/1000) - 100, every: 180, sent: 2,
+        rows: [{ search: "BMW 3.0 M57 manual", site: "autotrader", ok: true, at: Math.floor(Date.now()/1000) - 100, note: "23 ads checked, 0 new" },
+               { search: "BMW 3.0 M57 manual", site: "gumtree", ok: true, at: Math.floor(Date.now()/1000) - 95, note: "30 ads checked, 0 new" }] }
+};
+
+const data = readData();
+const isDemo = !data;
+const D = data || DEMO;
+let searches = JSON.parse(JSON.stringify(D.s || []));
+const original = JSON.stringify(searches);
+let tab = "finds", findFilter = "all";
+
+// ---------- helpers ----------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = p => p ? "£" + Number(p).toLocaleString("en-GB") : "Price not shown";
+function ago(ts) {
+  if (!ts) return "never";
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  return Math.floor(s / 86400) + " d ago";
+}
+const siteName = s => ({ autotrader: "AutoTrader", gumtree: "Gumtree" }[s] || s);
+function openLink(u) { if (inTelegram) tg.openLink(u); else window.open(u, "_blank"); }
+function haptic(type) { try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(type || "light"); } catch (e) {} }
+const dirty = () => JSON.stringify(searches) !== original;
+
+// ---------- save button ----------
+function setSaveButton() {
+  const show = dirty();
+  if (inTelegram && tg.MainButton) {
+    if (show) { tg.MainButton.setText("Save changes"); tg.MainButton.show(); } else tg.MainButton.hide();
+  } else {
+    const bar = document.getElementById("fakebar");
+    bar.style.display = show ? "block" : "none";
+    document.getElementById("fakebtn").textContent = "Save changes";
+  }
+}
+function save() {
+  const packed = "z:" + bytesToB64url(pako.deflateRaw(JSON.stringify({ s: searches })));
+  if (packed.length > 4000) { popup("Too much to save in one go. Try removing some keywords."); return; }
+  if (inTelegram) { tg.sendData(packed); }   // Telegram closes the panel and hands this to your bot
+  else popup("Preview mode: in Telegram this would save " + searches.length + " search(es).");
+}
+if (inTelegram && tg.MainButton) tg.MainButton.onClick(save);
+document.getElementById("fakebtn").onclick = save;
+function popup(msg) { if (inTelegram && tg.showAlert) tg.showAlert(msg); else alert(msg); }
+
+// ---------- views ----------
+const main = document.getElementById("main");
+function render() {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  let html = "";
+  if (isDemo) html += `<div class="banner">👀 Preview with sample data. Open this from the <b>🚗 Control panel</b> button in your Telegram chat to see your own.</div>`;
+  else if (Date.now() / 1000 - D.t > 600) html += `<div class="banner">This snapshot is from ${ago(D.t)}. Send <b>/panel</b> to your bot for fresh data.</div>`;
+  if (tab === "finds") html += viewFinds();
+  if (tab === "searches") html += viewSearches();
+  if (tab === "status") html += viewStatus();
+  main.innerHTML = html;
+  bind();
+  setSaveButton();
+}
+
+function viewFinds() {
+  const f = D.f || [];
+  if (!f.length) return `<div class="empty"><b>🔎</b>No finds yet. New matching cars will show up here.</div>`;
+  const names = [...new Set(f.map(x => x.q))];
+  let h = "";
+  if (names.length > 1) {
+    h += `<div class="chips"><button class="chip ${findFilter === "all" ? "on" : ""}" data-ff="all">All</button>` +
+      names.map(n => `<button class="chip ${findFilter === n ? "on" : ""}" data-ff="${esc(n)}">${esc(n)}</button>`).join("") + `</div>`;
+  }
+  f.filter(x => findFilter === "all" || x.q === findFilter).forEach((x, i) => {
+    h += `<div class="card find" data-url="${esc(x.u)}">
+      ${x.i ? `<img src="${esc(x.i)}" loading="lazy" alt="" onerror="this.outerHTML='<div class=noimg>🚗</div>'">` : `<div class="noimg">🚗</div>`}
+      <div>
+        <div class="t">${esc(x.n)}</div>
+        <div class="price">${money(x.p)}</div>
+        <div class="meta">${esc(x.d || "")}</div>
+        <div class="meta"><span class="badge">${esc(x.s)}</span>${ago(x.t)}</div>
+      </div></div>`;
+  });
+  return h;
+}
+
+function viewSearches() {
+  let h = "";
+  if (!searches.length) h += `<div class="empty"><b>📝</b>No searches. Add one below.</div>`;
+  searches.forEach((s, i) => {
+    const bits = [];
+    if (s.max_price) bits.push("up to " + money(s.max_price));
+    if (s.min_year || s.max_year) bits.push((s.min_year || "any") + "–" + (s.max_year || "now"));
+    bits.push((s.sites || []).map(siteName).join(" + "));
+    h += `<div class="card search" data-edit="${i}">
+      <div class="n">${esc(s.name)}<span>Edit ›</span></div>
+      <div class="muted">${esc(bits.join(" · "))}</div>
+      ${(s.match_any || []).length ? `<div class="muted">Looks for: ${esc(s.match_any.slice(0, 8).join(", "))}${s.match_any.length > 8 ? "…" : ""}</div>` : ""}
+    </div>`;
+  });
+  h += `<button class="btn ghost" id="add">＋ Add a search</button>`;
+  if (dirty()) h += `<p class="muted" style="text-align:center">You have unsaved changes. Tap <b>Save changes</b> at the bottom.</p>`;
+  return h;
+}
+
+function viewStatus() {
+  const st = D.st || {};
+  const rows = st.rows || [];
+  const bad = rows.filter(r => !r.ok).length;
+  let h = `<div class="stats">
+    <div class="stat"><div class="v">${st.last ? ago(st.last) : "—"}</div><div class="l">Last check</div></div>
+    <div class="stat"><div class="v">${st.every ? Math.round(st.every / 60) + " min" : "—"}</div><div class="l">Checks every</div></div>
+    <div class="stat"><div class="v">${st.sent ?? 0}</div><div class="l">Alerts since start</div></div>
+  </div>`;
+  h += `<div class="banner" style="background:${bad ? "color-mix(in srgb, var(--danger) 14%, var(--card))" : "color-mix(in srgb, var(--ok) 14%, var(--card))"}">
+    ${bad ? `⚠️ ${bad} check${bad > 1 ? "s are" : " is"} failing. Details below.` : "✅ Everything's working."}
+    <div class="muted">Running since ${st.started ? new Date(st.started * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</div></div>`;
+  if (!rows.length) h += `<div class="empty">No checks have run yet.</div>`;
+  else {
+    h += `<div class="card">` + rows.map(r => `<div class="row">
+      <div class="dot" style="background:${r.ok ? "var(--ok)" : "var(--danger)"}"></div>
+      <div class="grow"><div><b>${esc(siteName(r.site))}</b> · ${esc(r.search)}</div>
+      <div class="muted">${esc(r.note || "")}</div></div>
+      <div class="muted">${ago(r.at)}</div></div>`).join("") + `</div>`;
+  }
+  return h;
+}
+
+// ---------- editor ----------
+const sheet = document.getElementById("sheet");
+let editing = null, draft = null;
+
+function blankSearch() {
+  return { name: "", sites: ["autotrader", "gumtree"], max_price: "", autotrader: {}, gumtree: {}, match_any: [], exclude: ["breaking", "spares or repair", "non runner"] };
+}
+function field(label, path, opts = {}) {
+  const v = getPath(draft, path) ?? "";
+  if (opts.select) {
+    return `<label class="f"><span>${label}</span><select data-p="${path}">${opts.select.map(o =>
+      `<option value="${esc(o[0])}" ${String(v) === String(o[0]) ? "selected" : ""}>${esc(o[1])}</option>`).join("")}</select></label>`;
+  }
+  return `<label class="f"><span>${label}</span><input data-p="${path}" value="${esc(v)}" placeholder="${esc(opts.ph || "Any")}"
+    ${opts.num ? `inputmode="decimal"` : ""} autocomplete="off"></label>`;
+}
+function tags(path, ph) {
+  const list = getPath(draft, path) || [];
+  return `<div class="tags" data-tags="${path}">${list.map((w, i) =>
+    `<span class="tag">${esc(w)}<button data-rm="${i}" aria-label="remove">×</button></span>`).join("")}
+    <input placeholder="${esc(ph)}" enterkeyhint="done"></div>`;
+}
+function getPath(o, p) { return p.split(".").reduce((a, k) => a == null ? a : a[k], o); }
+function setPath(o, p, v) { const ks = p.split("."); let a = o; ks.slice(0, -1).forEach(k => a = a[k] = a[k] || {}); a[ks.at(-1)] = v; }
+
+function openEditor(i) {
+  editing = i;
+  draft = JSON.parse(JSON.stringify(i === -1 ? blankSearch() : searches[i]));
+  draft.autotrader = draft.autotrader || {}; draft.gumtree = draft.gumtree || {};
+  drawEditor();
+  sheet.classList.add("open");
+  if (inTelegram && tg.BackButton) { tg.BackButton.show(); }
+  if (inTelegram && tg.MainButton) tg.MainButton.hide();
+  document.getElementById("fakebar").style.display = "none";
+}
+function closeEditor() {
+  sheet.classList.remove("open");
+  if (inTelegram && tg.BackButton) tg.BackButton.hide();
+  editing = null; draft = null;
+  render();
+}
+if (inTelegram && tg.BackButton) tg.BackButton.onClick(closeEditor);
+
+function drawEditor() {
+  const has = s => (draft.sites || []).includes(s);
+  sheet.innerHTML = `
+    <h2>${editing === -1 ? "New search" : "Edit search"}</h2>
+    <div class="group">
+      ${field("Name", "name", { ph: "e.g. E46 330d manual" })}
+      ${field("Max price £", "max_price", { num: 1 })}
+      ${field("Min price £", "min_price", { num: 1 })}
+      ${field("Oldest year", "min_year", { num: 1 })}
+      ${field("Newest year", "max_year", { num: 1 })}
+    </div>
+    <div class="group"><div class="gh">Sites</div>
+      <div class="toggle">
+        <button class="chip ${has("autotrader") ? "on" : ""}" data-site="autotrader">AutoTrader</button>
+        <button class="chip ${has("gumtree") ? "on" : ""}" data-site="gumtree">Gumtree</button>
+      </div></div>
+    <div class="group"><div class="gh">Must mention at least one of</div>
+      ${tags("match_any", "Add a word, e.g. 330d")}
+      <div class="help">Leave empty to get every car the site filters below let through.</div></div>
+    <div class="group"><div class="gh">Never if it mentions</div>
+      ${tags("exclude", "Add a word, e.g. cat n")}</div>
+    <div class="group"><details ${has("autotrader") ? "open" : ""}><summary>AutoTrader filters</summary>
+      ${field("Make", "autotrader.make", { ph: "e.g. BMW" })}
+      ${field("Model", "autotrader.model", { ph: "e.g. 3 Series" })}
+      ${field("Fuel", "autotrader.fuel_type", { select: [["", "Any"], ["Diesel", "Diesel"], ["Petrol", "Petrol"], ["Hybrid", "Hybrid"], ["Electric", "Electric"]] })}
+      ${field("Gearbox", "autotrader.transmission", { select: [["", "Any"], ["Manual", "Manual"], ["Automatic", "Automatic"]] })}
+      ${field("Engine from (L)", "autotrader.min_engine_size", { num: 1, ph: "e.g. 2.9" })}
+      ${field("Engine to (L)", "autotrader.max_engine_size", { num: 1, ph: "e.g. 3.0" })}
+      <div class="help">Use AutoTrader's own spelling for make and model, e.g. "BMW" and "3 Series".</div>
+    </details></div>
+    <div class="group"><details><summary>Gumtree filters</summary>
+      ${field("Search words", "gumtree.query", { ph: "e.g. bmw" })}
+      ${field("Make", "gumtree.make", { ph: "e.g. bmw" })}
+      ${field("Fuel", "gumtree.fuel_type", { select: [["", "Any"], ["diesel", "Diesel"], ["petrol", "Petrol"], ["hybrid", "Hybrid"], ["electric", "Electric"]] })}
+      ${field("Gearbox", "gumtree.transmission", { select: [["", "Any"], ["manual", "Manual"], ["automatic", "Automatic"]] })}
+    </details></div>
+    <button class="btn" id="done">${editing === -1 ? "Add search" : "Done"}</button>
+    <div style="height:10px"></div>
+    ${editing !== -1 ? `<button class="btn danger" id="del">Delete this search</button><div style="height:10px"></div>` : ""}
+    <button class="btn ghost" id="cancel">Cancel</button>`;
+
+  sheet.querySelectorAll("[data-p]").forEach(el => {
+    el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => setPath(draft, el.dataset.p, el.value.trim()));
+  });
+  sheet.querySelectorAll("[data-site]").forEach(b => b.onclick = () => {
+    const s = b.dataset.site; draft.sites = draft.sites || [];
+    draft.sites = draft.sites.includes(s) ? draft.sites.filter(x => x !== s) : [...draft.sites, s];
+    haptic(); drawEditor();
+  });
+  sheet.querySelectorAll("[data-tags]").forEach(box => {
+    const path = box.dataset.tags, input = box.querySelector("input");
+    const add = () => {
+      const words = input.value.split(",").map(w => w.trim().toLowerCase()).filter(Boolean);
+      if (!words.length) return;
+      const list = getPath(draft, path) || [];
+      words.forEach(w => { if (!list.includes(w)) list.push(w); });
+      setPath(draft, path, list); haptic(); drawEditor();
+      sheet.querySelector(`[data-tags="${path}"] input`).focus();
+    };
+    input.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } });
+    input.addEventListener("blur", () => { if (input.value.trim()) add(); });
+    box.querySelectorAll("[data-rm]").forEach(b => b.onclick = e => {
+      e.preventDefault(); const list = getPath(draft, path); list.splice(+b.dataset.rm, 1); haptic(); drawEditor();
+    });
+  });
+  sheet.querySelector("#done").onclick = () => {
+    if (!String(draft.name || "").trim()) { popup("Give the search a name first."); return; }
+    if (!(draft.sites || []).length) { popup("Pick at least one site."); return; }
+    const clean = JSON.parse(JSON.stringify(draft));
+    ["max_price", "min_price", "min_year", "max_year"].forEach(k => { if (clean[k] === "" || clean[k] == null) delete clean[k]; else clean[k] = Number(clean[k]); });
+    ["autotrader", "gumtree"].forEach(s => Object.keys(clean[s]).forEach(k => { if (clean[s][k] === "") delete clean[s][k]; }));
+    if (editing === -1) searches.push(clean); else searches[editing] = clean;
+    haptic("medium"); closeEditor();
+  };
+  const del = sheet.querySelector("#del");
+  if (del) del.onclick = () => {
+    const go = () => { searches.splice(editing, 1); haptic("heavy"); closeEditor(); };
+    if (inTelegram && tg.showConfirm) tg.showConfirm(`Delete "${draft.name}"?`, ok => ok && go());
+    else if (confirm(`Delete "${draft.name}"?`)) go();
+  };
+  sheet.querySelector("#cancel").onclick = closeEditor;
+}
+
+// ---------- wiring ----------
+function bind() {
+  main.querySelectorAll("[data-url]").forEach(el => el.onclick = () => openLink(el.dataset.url));
+  main.querySelectorAll("[data-ff]").forEach(el => el.onclick = () => { findFilter = el.dataset.ff; render(); });
+  main.querySelectorAll("[data-edit]").forEach(el => el.onclick = () => openEditor(+el.dataset.edit));
+  const add = document.getElementById("add"); if (add) add.onclick = () => openEditor(-1);
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; haptic(); render(); });
+render();
+</script>
+</body>
+</html>
