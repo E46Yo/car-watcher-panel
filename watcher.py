@@ -511,7 +511,7 @@ def rerun(name: str, cfg: dict, tg: "Telegram") -> str:
         _rerun_lock.release()
 
 
-def recent_finds(limit: int = 40) -> list[dict]:
+def recent_finds(limit: int = 100) -> list[dict]:
     db = sqlite3.connect(DB)
     try:
         rows = db.execute("SELECT at, search, site, title, price, details, url, image FROM finds "

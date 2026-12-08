@@ -40,6 +40,11 @@
   .chip { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 99px;
     padding: 5px 12px; font: inherit; font-size: 13px; }
   .chip.on { background: var(--btn); color: var(--btn-text); border-color: var(--btn); }
+  .sortbar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .seg { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px;
+    background: color-mix(in srgb, var(--hint) 14%, transparent); }
+  .seg button { border: 0; background: transparent; color: var(--text); padding: 6px 0; border-radius: 8px; font: inherit; font-size: 13px; }
+  .seg button.on { background: var(--card); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
   .card { background: var(--card); border-radius: var(--r); margin-bottom: 10px; overflow: hidden; }
   .find { display: grid; grid-template-columns: 104px 1fr; gap: 12px; padding: 10px; cursor: pointer; }
   .find img, .find .noimg { width: 104px; height: 78px; border-radius: 10px; object-fit: cover; background: var(--bg2); }
@@ -151,6 +156,8 @@ const D = data || DEMO;
 let searches = JSON.parse(JSON.stringify(D.s || []));
 const original = JSON.stringify(searches);
 let tab = "finds", findFilter = "all";
+let findSort = "new";
+try { findSort = localStorage.getItem("cw_sort") || "new"; } catch (e) {}
 
 // ---------- helpers ----------
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -216,7 +223,25 @@ function viewFinds() {
     h += `<div class="chips"><button class="chip ${findFilter === "all" ? "on" : ""}" data-ff="all">All</button>` +
       names.map(n => `<button class="chip ${findFilter === n ? "on" : ""}" data-ff="${esc(n)}">${esc(n)}</button>`).join("") + `</div>`;
   }
-  f.filter(x => findFilter === "all" || x.q === findFilter).forEach((x, i) => {
+  const sorts = [["new", "Newest"], ["low", "Price ↑"], ["high", "Price ↓"]];
+  h += `<div class="sortbar"><span class="muted">Sort</span><div class="seg">` +
+    sorts.map(([k, l]) => `<button class="${findSort === k ? "on" : ""}" data-sort="${k}">${l}</button>`).join("") + `</div></div>`;
+  const shown = f.filter(x => findFilter === "all" || x.q === findFilter);
+  const priced = x => (x.p ? Number(x.p) : null);
+  if (findSort === "low" || findSort === "high") {
+    const dir = findSort === "low" ? 1 : -1;
+    shown.sort((a, b) => {
+      const pa = priced(a), pb = priced(b);
+      if (pa === null && pb === null) return (b.t || 0) - (a.t || 0);
+      if (pa === null) return 1;            // no price -> bottom
+      if (pb === null) return -1;
+      return (pa - pb) * dir || (b.t || 0) - (a.t || 0);
+    });
+  } else {
+    shown.sort((a, b) => (b.t || 0) - (a.t || 0));
+  }
+  h += `<div class="muted" style="margin:0 2px 8px">${shown.length} car${shown.length === 1 ? "" : "s"}</div>`;
+  shown.forEach((x, i) => {
     h += `<div class="card find" data-url="${esc(x.u)}">
       ${x.i ? `<img src="${esc(x.i)}" loading="lazy" alt="" onerror="this.outerHTML='<div class=noimg>🚗</div>'">` : `<div class="noimg">🚗</div>`}
       <div>
@@ -415,6 +440,11 @@ function drawEditor() {
 function bind() {
   main.querySelectorAll("[data-url]").forEach(el => el.onclick = () => openLink(el.dataset.url));
   main.querySelectorAll("[data-ff]").forEach(el => el.onclick = () => { findFilter = el.dataset.ff; render(); });
+  main.querySelectorAll("[data-sort]").forEach(el => el.onclick = () => {
+    findSort = el.dataset.sort; haptic();
+    try { localStorage.setItem("cw_sort", findSort); } catch (e) {}
+    render();
+  });
   main.querySelectorAll("[data-edit]").forEach(el => el.onclick = () => openEditor(+el.dataset.edit));
   const add = document.getElementById("add"); if (add) add.onclick = () => openEditor(-1);
 }
